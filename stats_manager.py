@@ -65,7 +65,7 @@ class StatsManager:
             with open(self.filename, "r") as file:
                 data= json.load(file)
                 for profile in data:
-                    self.bst.insert(profile)
+                    self.bst.insert(profile)#pulls data from binary search tree
             
 
         except (FileNotFoundError, json.JSONDecodeError):
@@ -74,7 +74,9 @@ class StatsManager:
     def save_stats(self):
         """Save player statistics to JSON."""
         with open(self.filename, "w") as file:
-            json.dump(self.bst.addToList(), file, indent=4)
+            json.dump(self.bst.addToList(), file, indent=4)#dumps all player info into bst
+
+
 
     def record_profile(self, username, attempts, won):
         """Record a player's game result."""
@@ -100,26 +102,58 @@ class StatsManager:
 
         self.save_stats()
 
-    def recursive_bubble_sort(self, profiles, n=None):
-        """Sort profiles by best winning attempts."""
+    def rankChecking(self,p1,p2):
+        p1Attempts=self.get_attempts_used(p1)
+        p2Attempts=self.get_attempts_used(p2)#grabs attempts from p1 and p2
 
-        if n is None:
-            n = len(profiles)
+        if p1Attempts<p2Attempts:
+            return True 
+        if p2Attempts<p1Attempts:
+            return False #checks if p1 is higher or not
 
-        if n <= 1:
+        p1WinCount=p1.get("games_won",0)
+        p2WinCount=p2.get("games_won",0)
+        return p1WinCount>=p2WinCount#returns whether p1 is a higher win count or not
+
+
+    def mergeSortProfiles(self,profiles):# merge sort recursively
+        if len(profiles)<=1:
             return profiles
 
-        for i in range(n - 1):
-            left = self.get_attempts_used(profiles[i])
-            right = self.get_attempts_used(profiles[i + 1])
+        mid=len(profiles)//2
+        left=self.mergeSortProfiles(profiles[:mid])
+        right=self.mergeSortProfiles(profiles[mid:])# grabs left and right side
+        return self.merge(left,right)
 
-            if left > right:
-                profiles[i], profiles[i + 1] = (
-                    profiles[i + 1],
-                    profiles[i]
-                )
 
-        return self.recursive_bubble_sort(profiles, n - 1)
+    
+    def merge(self,left,right):
+        merged=[]# creates merged list
+        i=0
+        j=0
+        while i<len(left) and j<len(right):
+            if self.rankChecking(left[i], right[j]):# checks if i is higher
+                merged.append(left[i])#appends it if i is higher
+                i+=1
+            else:
+                merged.append(right[j])#otherwise appends j
+                j+=1
+
+        merged.extend(left[i:])
+        merged.extend(right[j:])# keeps it as a single list instead of a list in a list
+        return merged
+
+
+
+
+    def getLeaderboard(self):
+        return self.mergeSortProfiles(self.bst.addToList())#grabs leaderboard and returns it
+    
+    
+    def recursive_bubble_sort(self, profiles, n=None):
+        
+
+        return self.mergeSortProfiles(profiles)
 
     def get_attempts_used(self, profile):
         """Place players without a win at the bottom of the leaderboard."""
