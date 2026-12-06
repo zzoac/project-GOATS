@@ -10,5 +10,11 @@
         "games_played": 1,
         "games_won": 0,
         "attempts_used": 0
+    },
+    {
+        "username": "Dashaun",
+        "games_played": 1,
+        "games_won": 1,
+        "attempts_used": 2
     }
 ]
