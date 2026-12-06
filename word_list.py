@@ -45,3 +45,42 @@ class WordDeck:
             self.refill()
 
         return self.remaining.popleft()
+
+
+def suggest_words(category, limit=3):
+    """Greedily choose guesses that cover frequent new letters."""
+
+    words = CATEGORIES[category]
+    frequency = {}
+
+    for word in words:
+        for letter in set(word):
+            frequency[letter] = frequency.get(letter, 0) + 1
+
+    covered = set()
+    suggestions = []
+
+    while len(suggestions) < limit:
+
+        best_word = None
+        best_score = 0
+
+        for word in words:
+
+            score = 0
+
+            for letter in set(word):
+                if letter not in covered:
+                    score += frequency[letter]
+
+            if score > best_score:
+                best_word = word
+                best_score = score
+
+        if best_word is None:
+            break
+
+        suggestions.append(best_word)
+        covered.update(best_word)
+
+    return suggestions
