@@ -3,19 +3,23 @@ import asyncio
 import json
 import random
 from collections import deque
-from game import word_list, compare_input, validate_guess
+from game import compare_input, validate_guess
+from word_list import CATEGORIES, WordDeck
 from stats_manager import StatsManager
 
 
 class GameServer:
-    def __init__(self, attempts=6, stats_file="profiles.json"):
+    def __init__(self, attempts=6, stats_file="profiles.json", category="all"):
         self.attempts = attempts
+        self.words = CATEGORIES[category]   # words hints may suggest from
+        self.deck = WordDeck(category)      # shuffled queue: no repeats until cycle ends
         self.stats = StatsManager(stats_file)
-        self.lobby = deque()   # QUEUE: FIFO order players joined, becomes turn/seat order
+        self.lobby = deque()   # players who play in the next/current round
+        self.waiting = deque() # QUEUE: players who joined mid-round, admitted FIFO
         self.writers = {}      # name -> StreamWriter
         self.round = None      # dict while a round is running
 
-        # sending
+    # sending
     async def send(self, writer, msg):
         try:
             writer.write((json.dumps(msg) + "\n").encode())
@@ -25,9 +29,9 @@ class GameServer:
 
     async def broadcast(self, msg, skip=None):
         await asyncio.gather(*(self.send(w, msg)
-        for n, w in self.writers.items() if n != skip))
+                               for n, w in self.writers.items() if n != skip))
 
-        # per-client task 
+    # per-client task
     async def handle_client(self, reader, writer):
         name = None
         try:
@@ -56,23 +60,29 @@ class GameServer:
                 elif kind == "hint":
                     await self.hint(name, writer)
                 elif kind == "leaderboard":
-                    rows = self.stats.sorted_leaderboard()
+                    rows = self.stats.getLeaderboard()
                     await self.send(writer, {"type": "leaderboard", "rows": rows})
                 else:
                     await self.send(writer, {"type": "error", "message": "unknown command"})
         finally:
             if name:
                 await self.leave(name)
-                writer.close()
+            writer.close()
 
-                # lobby
+    # lobby 
     async def join(self, name, writer):
         if not name or name in self.writers:
             await self.send(writer, {"type": "error", "message": "name empty or taken"})
             return None
         self.writers[name] = writer
-        self.lobby.append(name)
+        if self.round:
+            self.waiting.append(name)          # O(1) enqueue, joins next round
+        else:
+            self.lobby.append(name)
         await self.send(writer, {"type": "joined", "name": name, "lobby": list(self.lobby)})
+        if name in self.waiting:
+            await self.send(writer, {"type": "info",
+                                     "message": "Round in progress - you'll join the next one"})
         await self.broadcast({"type": "info", "message": f"{name} joined"}, skip=name)
         return name
 
@@ -80,14 +90,16 @@ class GameServer:
         self.writers.pop(name, None)
         if name in self.lobby:
             self.lobby.remove(name)
-            await self.broadcast({"type": "info", "message": f"{name} left"})
-            if self.round and name in self.round["left"]:
-                del self.round["left"][name]
-                self.round["history"].pop(name, None)
-                if not any(v > 0 for v in self.round["left"].values()):
-                    await self.end_round(None)
+        if name in self.waiting:
+            self.waiting.remove(name)
+        await self.broadcast({"type": "info", "message": f"{name} left"})
+        if self.round and name in self.round["left"]:
+            del self.round["left"][name]
+            self.round["history"].pop(name, None)
+            if not any(v > 0 for v in self.round["left"].values()):
+                await self.end_round(None)
 
-                    # ---------- round ----------
+    # round
     async def start_round(self):
         if self.round:
             return
@@ -95,12 +107,12 @@ class GameServer:
             return
         players = list(self.lobby)
         self.round = {
-            "secret": random.choice(word_list),
+            "secret": self.deck.next_word(),
             "left": {p: self.attempts for p in players},
             "history": {p: [] for p in players},
         }
         await self.broadcast({"type": "round_start", "attempts": self.attempts,
-        "players": players})
+                              "players": players})
 
     async def guess(self, name, word):
         r = self.round
@@ -117,14 +129,14 @@ class GameServer:
         r["left"][name] -= 1
         left = r["left"][name]
 
-        # Decide the outcome before an await, while the state is still consistent.
+        # Decide the outcome BEFORE any await, while the state is still consistent.
         won = word == r["secret"]
         out_of_attempts = not any(v > 0 for v in r["left"].values())
 
         await self.send(w, {"type": "feedback", "word": word, "result": result, "left": left})
         # Others see only the colours, never the letters.
         await self.broadcast({"type": "progress", "player": name,
-        "result": result, "left": left}, skip=name)
+                              "result": result, "left": left}, skip=name)
 
         if won:
             await self.end_round(name)
@@ -135,7 +147,7 @@ class GameServer:
         r = self.round
         if not r or name not in r["history"]:
             return await self.send(writer, {"type": "error", "message": "no active round"})
-        word = suggest(word_list, r["history"][name])
+        word = suggest(self.words, r["history"][name])
         await self.send(writer, {"type": "hint", "word": word})
 
     async def end_round(self, winner):
@@ -144,6 +156,8 @@ class GameServer:
         r, self.round = self.round, None   # clear first so no other task re-enters
         used = {p: self.attempts - left for p, left in r["left"].items()}
         await self.broadcast({"type": "round_end", "winner": winner, "word": r["secret"]})
+        while self.waiting:                       # FIFO: first to wait, first admitted
+            self.lobby.append(self.waiting.popleft())
         # File I/O off the event loop so other clients keep being served.
         for p, n in used.items():
             await asyncio.to_thread(self.stats.record_profile, p, n, p == winner)
@@ -155,9 +169,10 @@ async def main():
     ap.add_argument("--port", type=int, default=5000)
     ap.add_argument("--attempts", type=int, choices=[4, 6, 8], default=6)
     ap.add_argument("--profile", default="profiles.json")
+    ap.add_argument("--category", choices=list(CATEGORIES), default="all")
     args = ap.parse_args()
 
-    gs = GameServer(args.attempts, args.profile)
+    gs = GameServer(args.attempts, args.profile, args.category)
     server = await asyncio.start_server(gs.handle_client, args.host, args.port)
     print(f"Wordle server on {args.host}:{args.port}")
     async with server:
