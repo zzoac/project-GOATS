@@ -6,6 +6,7 @@ from collections import deque
 from game import compare_input, validate_guess
 from word_list import CATEGORIES, WordDeck, suggest_words
 from stats_manager import StatsManager
+from turn_manager import TurnManager
 
 
 class GameServer:
