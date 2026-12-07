@@ -57,29 +57,35 @@ class statsManager:
             json.dump(self.stats,file,indent=4)
 
     def record_profile(self, username, attempts, won):
-        user_profile=None
-        for p in self.stats:
-            if p["username"]== username:
-                user_profile = p
-                break
+        if not username or attempts < 1:
+            raise ValueError("Username and positive attempts are required")
 
-        if user_profile in self.stats:
-            user_profile["games_played"]+=1
-            if won:
-                user_profile["games_won"]+=1
-                if user_profile["attempts_used"]>attempts or user_profile["attempts_used"]==0:
-                    user_profile["attempts_used"]=attempts
+        user_profile = next(
+        (profile for profile in self.stats
+        if profile.get("username") == username),
+        None
+    )
+
+        if user_profile is not None:
+            user_profile["games_played"] += 1
         else:
-            new_profile={
-                "username":username,
-                "games_played":1,
-                "games_won":1 if won else 0,
-                "attempts_used": attempts if won else 0
-            }
-            self.stats.append(new_profile)
+            user_profile = {
+            "username": username,
+            "games_played": 1,
+            "games_won": 0,
+            "attempts_used": 0
+        }
+        self.stats.append(user_profile)
 
-        self.stats= self.recursive_bubble_sort(self.stats)
-        self.save_stats()
+        if won:
+            user_profile["games_won"] += 1
+            best_attempts = user_profile.get("attempts_used", 0)
+
+            if best_attempts == 0 or attempts < best_attempts:
+                user_profile["attempts_used"] = attempts
+
+                self.stats = self.recursive_bubble_sort(self.stats)
+                self.save_stats()
 
     def recursive_bubble_sort(self,profiles,n=None):
         if n is None:
@@ -88,8 +94,8 @@ class statsManager:
             return profiles
 
         for i in range(n-1):
-            left=self._get_attempts_used(profiles[i])
-            right=self._get_attempts_used(profiles[i+1])
+            left=self.get_attempts_used(profiles[i])
+            right=self.get_attempts_used(profiles[i+1])
 
             if left> right:
                 temp=profiles[i]

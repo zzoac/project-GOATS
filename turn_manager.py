@@ -41,16 +41,22 @@ class TurnManager:
     
             return self.current_player
     
-    def finish_turn(self, username):
+    def finish_turn(self, username, eligible_players):
             with self.lock:
                 if username != self.current_player:
                     return False
     
                 # Increase the player's turn count
                 self.turns_played[username] += 1
+                eligible = set(eligible_players)
+
+                self.waiting_players = deque(
+                player for player in self.waiting_players
+                if player in eligible)
     
                 # Put the player at the back of the queue
-                self.waiting_players.append(username)
+                if username in eligible:
+                    self.waiting_players.append(username)
     
                 # Select the next player
                 self.current_player = None
@@ -73,8 +79,8 @@ class TurnManager:
                 return False
 
         self.waiting_players = deque(
-            p for p in self.waiting_players if p != username
-        )
+            player for player in self.waiting_players
+            if player != username)
 
         if self.current_player == username:
             self.current_player = None
@@ -87,9 +93,9 @@ class TurnManager:
         return True
 
 
-def clear(self):
-    with self.lock:
-        self.waiting_players.clear()
-        self.turns_played.clear()
-        self.current_player = None
+    def clear(self):
+        with self.lock:
+            self.waiting_players.clear()
+            self.turns_played.clear()
+            self.current_player = None
     

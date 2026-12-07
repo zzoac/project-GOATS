@@ -1,13 +1,7 @@
 [
     {
-        "username": "aaden",
-        "games_played": 3,
-        "games_won": 2,
-        "attempts_used": 1
-    },
-    {
-        "username": "Dashaun",
-        "games_played": 1,
+        "username": "Ben",
+        "games_played": 2,
         "games_won": 0,
         "attempts_used": 0
     },
@@ -16,5 +10,11 @@
         "games_played": 1,
         "games_won": 1,
         "attempts_used": 2
+    },
+    {
+        "username": "aaden",
+        "games_played": 3,
+        "games_won": 2,
+        "attempts_used": 1
     }
 ]
