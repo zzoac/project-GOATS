@@ -10,6 +10,8 @@ import json
 import argparse
 import threading
 from collections import deque
+from menu import WordleMenu
+from stats_manager import StatsManager
 
 #victors OOP
 class PlayerProfile:
@@ -252,4 +254,7 @@ def main():
          
             
 if __name__ == '__main__':
-    main()
+    
+    if not args.leaderboard:
+        
+        WordleMenu(tracker=StatsManager(args.file)).run()
