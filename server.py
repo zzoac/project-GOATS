@@ -13,7 +13,7 @@ from turn_manager import TurnManager
 class GameServer:
     def __init__(self, attempts=6, stats_file="profiles.json", category="all"):
         self.attempts = attempts
-        self.category = category
+        self.category = category    # Store the category currently being used by the server
         self.words = CATEGORIES[category]   # words hints may suggest from
         self.deck = WordDeck(category)      # shuffled queue: no repeats until cycle ends
         self.stats = StatsManager(stats_file)
@@ -63,10 +63,11 @@ class GameServer:
                     await self.guess(name, str(msg.get("word", "")).lower())
                 elif kind == "hint":
                     await self.hint(name, writer)
-                elif kind in ("categories", "suggest"):
+                elif kind in ("categories", "suggest"): # Handle requests related to the word list
                     await self.word_request(msg, writer)
-                elif kind in ("leaderboard", "record_score"):
-                    await self.leaderboard_request(msg, writer)
+                elif kind == "leaderboard":
+                    rows = self.stats.getLeaderboard()
+                    await self.send(writer, {"type": "leaderboard", "rows": rows})
                 else:
                     await self.send(writer, {"type": "error", "message": "unknown command"})
         finally:
@@ -158,8 +159,10 @@ class GameServer:
     async def word_request(self, msg, writer):
         """Handle requests for word categories and suggestions."""
 
+        # Get the type of request sent by the client
         kind = msg.get("type")
 
+        # Return the available categories and the current category
         if kind == "categories":
             await self.send(writer, {
                 "type": "categories",
@@ -168,8 +171,10 @@ class GameServer:
             })
 
         elif kind == "suggest":
+            # Use the current category if none is provided
             category = msg.get("category", self.category)
 
+            # Check if the requested category is valid
             if not isinstance(category, str) or category not in CATEGORIES:
                 await self.send(writer, {
                     "type": "error",
@@ -177,19 +182,18 @@ class GameServer:
                 })
                 return
 
+            # Run the greedy algorithm in a separate worker thread
+            # so the server can continue handling other requests
             suggestions = await asyncio.to_thread(
                 suggest_words, category
             )
 
+            # Send the recommended words back to the client
             await self.send(writer, {
                 "type": "suggestions",
                 "category": category,
                 "words": suggestions
             })
-            
-    async def leaderboard_request(self, msg, writer):
-        reply = await asyncio.to_thread(self.stats.handleJsonMessage, msg)
-        await self.send(writer, reply)
 
     async def hint(self, name, writer):
         r = self.round
