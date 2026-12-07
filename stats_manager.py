@@ -4,7 +4,7 @@
 
 
 import json
-
+import socket
 from concurrent.futures import ThreadPoolExecutor 
 
 
@@ -58,9 +58,11 @@ class StatsManager:
         self.filename = filename
         self.bst = leaderboardBST()# changes to binary search stree
         self.load_stats()
+        self.stats = self.getLeaderboard()
 
     def load_stats(self):
         """Load player statistics from JSON."""
+        
         try:
             with open(self.filename, "r") as file:
                 data= json.load(file)
@@ -73,8 +75,10 @@ class StatsManager:
 
     def save_stats(self):
         """Save player statistics to JSON."""
+        
         with open(self.filename, "w") as file:
             json.dump(self.bst.addToList(), file, indent=4)#dumps all player info into bst
+        self.stats = self.getLeaderboard()
 
 
 
@@ -164,6 +168,31 @@ class StatsManager:
             return 99
 
         return best
+    def handleSocketMessages(self, input):
+        parts=input.strip().split("/")
+        command=parts[0]
+        if command=="RECORD_SCORE" and len(parts)==4:
+            username=parts[1]
+            attempts=int(parts[2])
+            won=parts[3].lower()=="yes"
+            self.record_profile(username,attempts,won)
+            return f"score ok/ {username}"
+        elif command=="get leaderboard":
+            ranked=self.getLeaderboard()
+            rows=[]
+            for index,profile in enumerate(ranked[:10]):
+                rank= index+1
+                rows.append(
+                     f"{rank}. {profile['username']} (Best: {profile['attempts_used']}, Wins: {profile['games_won']})"
+                )
+            return "leaderboard data/"+";".join(rows)
+        return "error/unknown leaderboard command"
+
+def sendRequest(host,port,message):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_sock:
+        client_sock.connect((host,port))
+        client_sock.sendall(message.encode())
+        return client_sock.recv(4096).decode()
 
 
     # Alias to support the original class name used by teammates.
