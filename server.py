@@ -12,6 +12,7 @@ from turn_manager import TurnManager
 class GameServer:
     def __init__(self, attempts=6, stats_file="profiles.json", category="all"):
         self.attempts = attempts
+        self.category = category
         self.words = CATEGORIES[category]   # words hints may suggest from
         self.deck = WordDeck(category)      # shuffled queue: no repeats until cycle ends
         self.stats = StatsManager(stats_file)
@@ -168,7 +169,9 @@ class GameServer:
                 })
                 return
 
-            suggestions = suggest_words(category)
+            suggestions = await asyncio.to_thread(
+                suggest_words, category
+            )
 
             await self.send(writer, {
                 "type": "suggestions",
