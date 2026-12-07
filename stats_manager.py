@@ -6,7 +6,7 @@
 import json
 import socket
 from concurrent.futures import ThreadPoolExecutor 
-
+from threading import Lock
 
 class profileNode:
     def __init__(self,profile):
@@ -56,6 +56,8 @@ class leaderboardBST:
 class StatsManager:
     def __init__(self, filename="profiles.json"):
         self.filename = filename
+        self.lock = Lock()
+        self.executor = ThreadPoolExecutor(max_workers=2)
         self.bst = leaderboardBST()# changes to binary search stree
         self.load_stats()
         self.stats = self.getLeaderboard()
@@ -83,28 +85,33 @@ class StatsManager:
 
 
     def record_profile(self, username, attempts, won):
+
         """Record a player's game result."""
+        with self.lock: #makes sure only one thread can access the bst at a time
+            user_profile = self.bst.find(username)
 
-        user_profile = self.bst.find(username)
 
+            if user_profile is None:
+                user_profile = {
+                    "username": username,
+                    "games_played": 0,
+                    "games_won": 0,
+                    "attempts_used": 0
+                }
+                self.bst.insert(user_profile)
 
-        if user_profile is None:
-            user_profile = {
-                "username": username,
-                "games_played": 0,
-                "games_won": 0,
-                "attempts_used": 0
-            }
-            self.bst.insert(user_profile)
+            user_profile["games_played"] += 1
 
-        user_profile["games_played"] += 1
+            if won:
+                user_profile["games_won"] += 1
+                if user_profile["attempts_used"] == 0 or attempts < user_profile["attempts_used"]:
+                    user_profile["attempts_used"] = attempts
 
-        if won:
-            user_profile["games_won"] += 1
-            if user_profile["attempts_used"] == 0 or attempts < user_profile["attempts_used"]:
-                user_profile["attempts_used"] = attempts
+            self.save_stats()
+    
+    def recordProfileAsync(self, username, attempts, won):
+        return self.executor.submit(self.record_profile, username, attempts, won)#records player game asynchronously
 
-        self.save_stats()
 
     def rankChecking(self,p1,p2):
         p1Attempts=self.get_attempts_used(p1)
@@ -151,7 +158,9 @@ class StatsManager:
 
 
     def getLeaderboard(self):
-        return self.mergeSortProfiles(self.bst.addToList())#grabs leaderboard and returns it
+        with self.lock:
+            snapshot = self.bst.addToList()
+        return self.mergeSortProfiles(snapshot)#grabs leaderboard and returns it
     
     
     def recursive_bubble_sort(self, profiles, n=None):
@@ -168,18 +177,21 @@ class StatsManager:
             return 99
 
         return best
+
+    
     def handleSocketMessages(self, input):
-        parts=input.strip().split("/")
+        parts=input.strip().split("/")# split message into command and arguments with slashes
         command=parts[0]
         if command=="RECORD_SCORE" and len(parts)==4:
             username=parts[1]
             attempts=int(parts[2])
             won=parts[3].lower()=="yes"
-            self.record_profile(username,attempts,won)
+            self.record_profile(username,attempts,won)# save score to bst and json
             return f"score ok/ {username}"
         elif command=="get leaderboard":
             ranked=self.getLeaderboard()
             rows=[]
+            # format top 10 ranked players into a string
             for index,profile in enumerate(ranked[:10]):
                 rank= index+1
                 rows.append(
@@ -195,24 +207,25 @@ class StatsManager:
             username = msg.get("username", "").strip()
             attempts = int(msg.get("attempts", 0))
             won = bool(msg.get("won", False))
-            self.record_profile(username, attempts, won)
+            self.recordProfileAsync(username, attempts, won)#save score off main thread using executor
             return {"type": "score_recorded", "username": username}
         elif kind == "leaderboard":
-            return {"type": "leaderboard", "rows": self.getLeaderboard()}
+            return {"type": "leaderboard", "rows": self.getLeaderboard()}#return sorted leaderboard list
         return {"type": "error", "message": "unknown leaderboard command"}
     
 def sendRequest(host,port,message):
+    # open tcp socket and send a plain text command
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_sock:
         client_sock.connect((host,port))
         client_sock.sendall(message.encode())
-        return client_sock.recv(4096).decode()
+        return client_sock.recv(4096).decode()# return server reply
 
 def sendJsonRequest(host, port, payload):
-    """Client helper: send a JSON leaderboard message to GameServer and return its reply."""
+    """Send a JSON leaderboard message to GameServer and return its reply."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_sock:
         client_sock.connect((host, port))
-        client_sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
-        response_line = client_sock.makefile("r").readline()
+        client_sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))#send newline delimited json message
+        response_line = client_sock.makefile("r").readline()#parse json response
         return json.loads(response_line)
 
     # Alias to support the original class name used by teammates.
