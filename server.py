@@ -183,7 +183,7 @@ class GameServer:
         r = self.round
         if not r or name not in r["history"]:
             return await self.send(writer, {"type": "error", "message": "no active round"})
-        word = suggest(self.words, r["history"][name])
+        word = suggest_words(self.words, r["history"][name])
         await self.send(writer, {"type": "hint", "word": word})
 
     async def end_round(self, winner):
