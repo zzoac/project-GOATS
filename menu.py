@@ -8,10 +8,15 @@ Including:
 
 import json
 import os
+import socket       
+import subprocess   
+import sys           
+import time        
 from game import play_game
 from stats_manager import StatsManager
 
-
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PORT = 5000
 
 class WordleMenu:
     """Controls terminal menu and settings"""
@@ -42,11 +47,13 @@ class WordleMenu:
             print("\n=====================================")
             print("          Welcome to WORDLE")
             print("=======================================")
-            print("  1. Start New Game")
-            print("  2. Resume Saved Game")
-            print("  3. Instructions")
-            print("  4. Settings")
-            print("  5. Exit")
+            print("  1. Start New Game (single player)")
+            print("  2. Host Multiplayer Game")
+            print("  3. Join Multiplayer Game")
+            print("  4. Resume Saved Game")
+            print("  5. Instructions")
+            print("  6. Settings")
+            print("  7. Exit")
 
     def run(self):
             """Runs main menu until the user quits"""
@@ -61,21 +68,27 @@ class WordleMenu:
                     self.start_game()
 
                 elif choice == "2":
-                    self.resume_game()
+                    self.host_game()      # start a server + play on it
 
                 elif choice == "3":
-                    self.show_instructions()
+                    self.join_game()    
 
                 elif choice == "4":
-                    self.open_settings()
+                    self.resume_game()
 
                 elif choice == "5":
+                    self.show_instructions()
+
+                elif choice == "6":
+                    self.open_settings()
+
+                elif choice == "7":
                     self.save_settings()
                     print("Thanks for playing Wordle!")
                     self.running = False
 
                 else:
-                    print("Invalid choice. Please select 1-5.")
+                    print("Invalid choice. Please select 1-7.")
 
 
         # Wordle game implemented inside function
@@ -167,10 +180,124 @@ class WordleMenu:
             else:
                 action()
 
+    def ask_name(self):
+        """Keep asking until the player gives a usable name."""
+        while True:
+            name = input("Your name: ").strip()  
+            if name and " " not in name:
+                return name
+            print("Name can't be empty or contain spaces.")
+
+    
+    def ask_port(self):
+       
+        while True:
+            raw = input(f"Port (Enter for {DEFAULT_PORT}): ").strip()
+            if not raw:                     
+                return DEFAULT_PORT
+           
+            if raw.isdigit() and 1024 <= int(raw) <= 65535:
+                return int(raw)
+            print("Enter a number between 1024 and 65535.")
+
+   
+    def get_local_ip(self):
+       
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("8.8.8.8", 80))
+                return s.getsockname()[0]    
+        except OSError:
+            return "127.0.0.1"               
+
+    
+    def wait_for_server(self, port, proc, timeout=5.0):
+       
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            
+            if proc.poll() is not None:
+                return False
+            try:
+                
+                with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                    return True
+            except OSError:
+                time.sleep(0.2)              
+        return False
+
+    
+    def run_client(self, host, port, name):
+        
+        print("\nCommands: /start  /board  /categories  /suggest [category]  /quit")
+        
+        try:
+            subprocess.run([
+                sys.executable, os.path.join(BASE_DIR, "client.py"),
+                "--host", host, "--port", str(port), "--name", name,
+            ])
+        except KeyboardInterrupt:
+            pass    
+    
+    def host_game(self):
+        
+        print("\n--- Host Multiplayer Game ---")
+        name = self.ask_name()
+        port = self.ask_port()
+
+        
+        server = subprocess.Popen([
+            sys.executable, os.path.join(BASE_DIR, "server.py"),
+            "--host", "0.0.0.0", "--port", str(port),
+            "--attempts", str(self.attempts),
+        ])
+        
+        try:
+            if not self.wait_for_server(port, server):
+                print("Could not start the server (is that port already in use?).")
+                return
+
+            print(f"\nServer running with {self.attempts} attempts per player.")
+            print(f"Other players join with: {self.get_local_ip()}  port {port}")
+
+           
+            self.run_client("127.0.0.1", port, name)
+        finally:
+            
+            server.terminate()
+            try:
+                server.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                server.kill()
+            print("Server stopped.")
+
+    
+    def join_game(self):
+        
+        print("\n--- Join Multiplayer Game ---")
+       
+        host = input("Host address (Enter for 127.0.0.1): ").strip() or "127.0.0.1"
+        port = self.ask_port()
+        name = self.ask_name()
+
+       
+        try:
+            with socket.create_connection((host, port), timeout=3):
+                pass     
+        except OSError:
+            print(f"Could not reach a server at {host}:{port}.")
+            return
+
+        self.run_client(host, port, name)
+
+    
+   
+
+      
            
 
     def change_difficulty(self):
-            """Change the game's difficulty."""
+            
 
             difficulty_options = {
             "1": "Easy",
@@ -188,7 +315,7 @@ class WordleMenu:
             if choice in difficulty_options:
                 self.difficulty = difficulty_options[choice]
 
-            # Difficulty controls the number of attempts.
+           
                 if self.difficulty == "Easy":
                     self.attempts = 8
                 elif self.difficulty == "Normal":
