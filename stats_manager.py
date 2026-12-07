@@ -187,13 +187,33 @@ class StatsManager:
                 )
             return "leaderboard data/"+";".join(rows)
         return "error/unknown leaderboard command"
-
+    
+    def handleJsonMessage(self, msg):
+        """Handle JSON socket payloads from GameServer."""
+        kind = msg.get("type")
+        if kind == "record_score":
+            username = msg.get("username", "").strip()
+            attempts = int(msg.get("attempts", 0))
+            won = bool(msg.get("won", False))
+            self.record_profile(username, attempts, won)
+            return {"type": "score_recorded", "username": username}
+        elif kind == "leaderboard":
+            return {"type": "leaderboard", "rows": self.getLeaderboard()}
+        return {"type": "error", "message": "unknown leaderboard command"}
+    
 def sendRequest(host,port,message):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_sock:
         client_sock.connect((host,port))
         client_sock.sendall(message.encode())
         return client_sock.recv(4096).decode()
 
+def sendJsonRequest(host, port, payload):
+    """Client helper: send a JSON leaderboard message to GameServer and return its reply."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_sock:
+        client_sock.connect((host, port))
+        client_sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        response_line = client_sock.makefile("r").readline()
+        return json.loads(response_line)
 
     # Alias to support the original class name used by teammates.
 statsManager = StatsManager

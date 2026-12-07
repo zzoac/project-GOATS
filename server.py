@@ -65,9 +65,8 @@ class GameServer:
                     await self.hint(name, writer)
                 elif kind in ("categories", "suggest"):
                     await self.word_request(msg, writer)
-                elif kind == "leaderboard":
-                    rows = self.stats.getLeaderboard()
-                    await self.send(writer, {"type": "leaderboard", "rows": rows})
+                elif kind in ("leaderboard", "record_score"):
+                    await self.leaderboard_request(msg, writer)
                 else:
                     await self.send(writer, {"type": "error", "message": "unknown command"})
         finally:
@@ -187,6 +186,10 @@ class GameServer:
                 "category": category,
                 "words": suggestions
             })
+            
+    async def leaderboard_request(self, msg, writer):
+        reply = await asyncio.to_thread(self.stats.handleJsonMessage, msg)
+        await self.send(writer, reply)
 
     async def hint(self, name, writer):
         r = self.round
