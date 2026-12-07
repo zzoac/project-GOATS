@@ -109,52 +109,106 @@ class GameServer:
 
     # round
     async def start_round(self):
-        if self.round:
+        if self.round or not self.lobby:
             return
-        if len(self.lobby) < 1:
-            return
+
         players = list(self.lobby)
+
+        self.turn_manager.clear()
+        for player in players:
+            self.turn_manager.add_player(player)
+
         self.round = {
-            "secret": self.deck.next_word(),
-            "left": {p: self.attempts for p in players},
-            "history": {p: [] for p in players},
-        }
-        await self.broadcast({"type": "round_start", "attempts": self.attempts,
-                              "players": players})
+        "secret": self.deck.next_word(),
+        "left": {player: self.attempts for player in players},
+        "history": {player: [] for player in players},
+    }
+
+        await self.broadcast({
+            "type": "round_start",
+            "attempts": self.attempts,
+            "players": players,
+    })
+        await self.broadcast({
+            "type": "turn",
+            "player": self.turn_manager.get_current_player(),
+    })
 
     async def guess(self, name, word):
         r = self.round
         w = self.writers[name]
+
         if not r or name not in r["left"]:
-            return await self.send(w, {"type": "error", "message": "no active round for you"})
+            return await self.send(w, {
+            "type": "error",
+            "message": "no active round for you",
+        })
+
         if name != self.turn_manager.get_current_player():
             return await self.send(w, {
-        "type": "error",
-        "message": "It is not your turn"
-    })
+                "type": "error",
+                "message": "It is not your turn",
+        })
+
         if r["left"][name] <= 0:
-            return await self.send(w, {"type": "error", "message": "no attempts left"})
+            return await self.send(w, {
+                "type": "error",
+                "message": "no attempts left",
+        })
+
         if not validate_guess(word):
-            return await self.send(w, {"type": "error", "message": "need exactly 5 letters"})
+            return await self.send(w, {
+                "type": "error",
+                "message": "need exactly 5 letters",
+        })
 
         result = compare_input(word, r["secret"])
         r["history"][name].append((word, result))
         r["left"][name] -= 1
         left = r["left"][name]
 
-        # Decide the outcome BEFORE any await, while the state is still consistent.
         won = word == r["secret"]
-        out_of_attempts = not any(v > 0 for v in r["left"].values())
+        out_of_attempts = not any(
+        remaining > 0 for remaining in r["left"].values()
+    )
 
-        await self.send(w, {"type": "feedback", "word": word, "result": result, "left": left})
-        # Others see only the colours, never the letters.
-        await self.broadcast({"type": "progress", "player": name,
-                              "result": result, "left": left}, skip=name)
+    # Advance only if the round continues. Players with no attempts left
+    # are excluded from the next turn selection.
+        if not won and not out_of_attempts:
+            eligible_players = {
+            player
+            for player, remaining in r["left"].items()
+            if remaining > 0
+        }
 
-        if won:
-            await self.end_round(name)
-        elif out_of_attempts:
-            await self.end_round(None)
+            if not self.turn_manager.finish_turn(name, eligible_players):
+                return await self.send(w, {
+                    "type": "error",
+                    "message": "Could not advance the turn",
+            })
+
+        await self.send(w, {
+            "type": "feedback",
+            "word": word,
+            "result": result,
+            "left": left,
+        })
+
+        # Other players receive the feedback colors, not the guessed word.
+        await self.broadcast({
+            "type": "progress",
+            "player": name,
+            "result": result,
+            "left": left,
+        }, skip=name)
+
+        if won or out_of_attempts:
+            await self.end_round(name if won else None)
+        else:
+            await self.broadcast({
+                "type": "turn",
+                "player": self.turn_manager.get_current_player(),
+            })
 
     async def word_request(self, msg, writer):
         """Handle requests for word categories and suggestions."""
