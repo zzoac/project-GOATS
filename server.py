@@ -4,7 +4,7 @@ import json
 import random
 from collections import deque
 from game import compare_input, validate_guess
-from word_list import CATEGORIES, WordDeck, suggest_words
+from word_list import CATEGORIES, WordDeck
 from stats_manager import StatsManager
 from turn_manager import TurnManager
 
@@ -12,7 +12,6 @@ from turn_manager import TurnManager
 class GameServer:
     def __init__(self, attempts=6, stats_file="profiles.json", category="all"):
         self.attempts = attempts
-        self.category = category
         self.words = CATEGORIES[category]   # words hints may suggest from
         self.deck = WordDeck(category)      # shuffled queue: no repeats until cycle ends
         self.stats = StatsManager(stats_file)
@@ -61,8 +60,6 @@ class GameServer:
                     await self.guess(name, str(msg.get("word", "")).lower())
                 elif kind == "hint":
                     await self.hint(name, writer)
-                elif kind in ("categories", "suggest"):
-                    await self.word_request(msg, writer)
                 elif kind == "leaderboard":
                     rows = self.stats.getLeaderboard()
                     await self.send(writer, {"type": "leaderboard", "rows": rows})
@@ -146,36 +143,6 @@ class GameServer:
             await self.end_round(name)
         elif out_of_attempts:
             await self.end_round(None)
-    
-    async def word_request(self, msg, writer):
-        """Handle requests for word categories and suggestions."""
-
-        kind = msg.get("type")
-
-        if kind == "categories":
-            await self.send(writer, {
-                "type": "categories",
-                "categories": list(CATEGORIES),
-                "current": self.category
-            })
-
-        elif kind == "suggest":
-            category = msg.get("category", self.category)
-
-            if not isinstance(category, str) or category not in CATEGORIES:
-                await self.send(writer, {
-                    "type": "error",
-                    "message": "Invalid category"
-                })
-                return
-
-            suggestions = suggest_words(category)
-
-            await self.send(writer, {
-                "type": "suggestions",
-                "category": category,
-                "words": suggestions
-            })
 
     async def hint(self, name, writer):
         r = self.round
