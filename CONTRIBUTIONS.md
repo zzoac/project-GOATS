@@ -82,5 +82,5 @@ Worked example:
 | Zachary  |   921c7b             |   f5f8390                 |  8a352cd       | e22739c, b96e834            |
 | Dashaun  |7a7d35b         | 008eef0, 7a7d35b   |008eef0  | 008eef0    |
 | Oluwatimilehin | 3ea2d02 |b27fee4, 54cb97d |a9032f5|  26f5c89           |
-| <name>  |                |                    |         |             |
+| Aaden  |     f27dcdb     |     8ce8da0        |fa9215c  |8084017        |
 | <name>  |                |                    |         |             |
