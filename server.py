@@ -3,6 +3,7 @@ import asyncio
 import json
 import random
 from collections import deque
+from unicodedata import name
 from game import compare_input, validate_guess
 from word_list import CATEGORIES, WordDeck, suggest_words
 from stats_manager import StatsManager
@@ -20,6 +21,7 @@ class GameServer:
         self.waiting = deque() # QUEUE: players who joined mid-round, admitted FIFO
         self.writers = {}      # name -> StreamWriter
         self.round = None      # dict while a round is running
+        self.turn_manager = TurnManager()
 
     # sending
     async def send(self, writer, msg):
@@ -83,6 +85,7 @@ class GameServer:
             self.waiting.append(name)          # O(1) enqueue, joins next round
         else:
             self.lobby.append(name)
+            self.turn_manager.add_player(name)
         await self.send(writer, {"type": "joined", "name": name, "lobby": list(self.lobby)})
         if name in self.waiting:
             await self.send(writer, {"type": "info",
@@ -91,6 +94,7 @@ class GameServer:
         return name
 
     async def leave(self, name):
+        self.turn_manager.remove_player(name)
         self.writers.pop(name, None)
         if name in self.lobby:
             self.lobby.remove(name)
@@ -123,6 +127,11 @@ class GameServer:
         w = self.writers[name]
         if not r or name not in r["left"]:
             return await self.send(w, {"type": "error", "message": "no active round for you"})
+        if name != self.turn_manager.get_current_player():
+            return await self.send(w, {
+        "type": "error",
+        "message": "It is not your turn"
+    })
         if r["left"][name] <= 0:
             return await self.send(w, {"type": "error", "message": "no attempts left"})
         if not validate_guess(word):
@@ -194,6 +203,10 @@ class GameServer:
         await self.broadcast({"type": "round_end", "winner": winner, "word": r["secret"]})
         while self.waiting:                       # FIFO: first to wait, first admitted
             self.lobby.append(self.waiting.popleft())
+            self.turn_manager.clear()
+
+        for player in self.lobby:
+            self.turn_manager.add_player(player)
         # File I/O off the event loop so other clients keep being served.
         for p, n in used.items():
             await asyncio.to_thread(self.stats.record_profile, p, n, p == winner)
