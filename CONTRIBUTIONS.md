@@ -80,7 +80,7 @@ Worked example:
 | Student | Data structure | Algorithm strategy | Sockets | Concurrency |
 |---------|----------------|--------------------|---------|-------------|
 | Zachary  |   921c7b             |   f5f8390                 |  8a352cd       | e22739c, b96e834            |
-| <name>  |                |                    |         |             |
+| Dashaun  |7a7d35b         | 008eef0, 7a7d35b   |008eef0  | 008eef0    |
 | <name>  |                |                    |         |             |
 | <name>  |                |                    |         |             |
 | <name>  |                |                    |         |             |
