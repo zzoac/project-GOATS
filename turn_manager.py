@@ -66,4 +66,30 @@ class TurnManager:
             with self.lock:
                 print("Current player:", self.current_player)
                 print("Waiting players:", list(self.waiting_players))
+
+    def remove_player(self, username):
+        with self.lock:
+            if username not in self.turns_played:
+                return False
+
+        self.waiting_players = deque(
+            p for p in self.waiting_players if p != username
+        )
+
+        if self.current_player == username:
+            self.current_player = None
+
+        del self.turns_played[username]
+
+        if self.current_player is None:
+            self._select_next_player()
+
+        return True
+
+
+def clear(self):
+    with self.lock:
+        self.waiting_players.clear()
+        self.turns_played.clear()
+        self.current_player = None
     
